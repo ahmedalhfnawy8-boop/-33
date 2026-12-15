@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  NOON_MEEM_AUDIO_PAIRS,
+  NOON_MEEM_WORD_BANK,
+  buildNoonMeemAudioQuizSession,
+  buildNoonMeemWordsSession,
+  getNoonMeemTargetTokenIndices,
+  tokenizeNoonMeem,
+} from './noonMeemChallenge';
+import { NOON_MEEM_HUSARY_AUDIO_MAP } from '../data/noonMeemHusaryAudioMap';
+
+test('tokenizeNoonMeem detects only Noon and Meem with Shaddah', () => {
+  const units = tokenizeNoonMeem('أَنَّا أَنَا عَمَّ عَمَلَ');
+  const targets = units.filter((u) => u.type === 'letter' && u.isTarget).map((u) => u.base);
+  assert.deepEqual(targets, ['ن', 'م']);
+
+  const indices = getNoonMeemTargetTokenIndices(tokenizeNoonMeem('ثُمَّ لَتُسْأَلُنَّ'));
+  assert.deepEqual(indices, [1, 8]);
+});
+
+test('NOON_MEEM_WORD_BANK has accurate has flags, Quranic citations, and Husary audio entries', () => {
+  assert.ok(NOON_MEEM_WORD_BANK.length >= 48);
+  for (const item of NOON_MEEM_WORD_BANK) {
+    const hasTarget = tokenizeNoonMeem(item.w).some((u) => u.type === 'letter' && u.isTarget);
+    assert.equal(hasTarget, item.has, `Mismatch for word ${item.w}`);
+    assert.ok(item.surah.trim().length > 0, `Missing Quranic citation for ${item.w}`);
+    const seg = NOON_MEEM_HUSARY_AUDIO_MAP[item.w];
+    assert.ok(seg, `Missing Husary audio segment for ${item.w}`);
+    assert.ok(seg.t1 > seg.t0, `Invalid Husary audio timestamps for ${item.w}`);
+  }
+});
+
+test('buildNoonMeemWordsSession builds 20 balanced Quranic examples (7 نّ, 7 مّ, 6 distractors)', () => {
+  const session = buildNoonMeemWordsSession();
+  assert.equal(session.length, 20);
+  const targets = session.filter((i) => i.has);
+  const distractors = session.filter((i) => !i.has);
+  assert.equal(targets.length, 14);
+  assert.equal(distractors.length, 6);
+});
+
+test('NOON_MEEM_AUDIO_PAIRS and buildNoonMeemAudioQuizSession cover all 6 pairs in both directions', () => {
+  assert.equal(NOON_MEEM_AUDIO_PAIRS.length, 6);
+  for (const pair of NOON_MEEM_AUDIO_PAIRS) {
+    assert.ok(NOON_MEEM_HUSARY_AUDIO_MAP[pair.targetWord], `Missing audio for ${pair.targetWord}`);
+    assert.ok(NOON_MEEM_HUSARY_AUDIO_MAP[pair.contrastWord], `Missing audio for ${pair.contrastWord}`);
+    assert.equal(tokenizeNoonMeem(pair.targetWord).some((u) => u.isTarget), true);
+    assert.equal(tokenizeNoonMeem(pair.contrastWord).some((u) => u.isTarget), false);
+  }
+
+  const quiz = buildNoonMeemAudioQuizSession();
+  assert.equal(quiz.length, 12);
+  assert.equal(quiz.filter((q) => q.spokenHasTarget).length, 6);
+  assert.equal(quiz.filter((q) => !q.spokenHasTarget).length, 6);
+  for (const q of quiz) {
+    assert.equal(q.options.length, 2);
+    assert.ok(q.options.some((o) => o.word === q.spokenWord));
+    assert.ok(q.options.some((o) => o.word === q.contrastWord));
+  }
+});
